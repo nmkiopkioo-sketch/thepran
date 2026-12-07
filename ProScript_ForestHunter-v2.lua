@@ -1,5 +1,5 @@
 -- =====================================================================
--- เรื่องโปร Hub | ProScript v4 · PlaceId 88776416366388 (Zero-Equip Hands-Free Kill Aura + ESP)
+-- เรื่องโปร Hub | ProScript v5 · PlaceId 88776416366388 (Adjustable Medium-Range Zero-Equip Kill Aura)
 -- ช่องนี้เรื่องโปร | ดิสคอร์ด: https://discord.gg/vUx3GPDEQ6
 -- ฟีเจอร์ครบ: ESP (ผู้เล่น/ผี/สัตว์ร้าย/โจร/ของตก) + Kill Aura เดินมีดาเมจ + วิ่งไว + บิน + ฟาร์ม
 -- ไวยากรณ์ Lua 5.1 บริสุทธิ์ 100% พร้อมแปลงโค้ด (Obfuscator Safe)
@@ -102,10 +102,11 @@ end
 
 -- Runtime Configuration State
 local Config = {
-    -- Kill Aura & Combat (Hands-Free Zero-Equip Walk-Near Damage)
+    -- Kill Aura & Combat (Medium-Range Zero-Equip Aura Damage)
     KillAura = false,
-    KillAuraRange = 65,
-    KillAuraRate = 0.08,
+    KillAuraRange = 95,
+    ShowAuraRing = true,
+    KillAuraRate = 0.06,
     SilentKillAura = true,
     AutoEquipForAura = false,
     UseGunRemoteAura = true,
@@ -1694,11 +1695,14 @@ local TabSetting= CreateCategoryTab("ตั้งค่าเมนู", 5, "ป
 -- ==========================================
 -- TAB 1: ต่อสู้ (KILL AURA & COMBAT)
 -- ==========================================
-CreateToggle(TabCombat.Left, "เปิด Kill Aura (เดินเฉยๆ ก็ตาย/โดนดาเมจ)", "ไม่ต้องถืออาวุธ ไม่ต้องกดอะไร แค่เดินเข้าใกล้สัตว์หรือศัตรูก็โดนดาเมจทันที", Config.KillAura, function(state)
+CreateToggle(TabCombat.Left, "เปิด Kill Aura (ระยะกลาง-ไกล ไม่ต้องถืออาวุธ)", "ยืนห่างๆ ในระยะที่ตั้งไว้ สัตว์และศัตรูก็โดนดาเมจต่อเนื่องโดยไม่ต้องเดินชิด", Config.KillAura, function(state)
     Config.KillAura = state
 end)
-CreateSlider(TabCombat.Left, "ระยะ Kill Aura รอบตัว (หน่วย)", 10, 160, Config.KillAuraRange, function(val)
+CreateSlider(TabCombat.Left, "ระยะวง Kill Aura (ปรับไกล-ใกล้ได้)", 15, 220, Config.KillAuraRange, function(val)
     Config.KillAuraRange = val
+end)
+CreateToggle(TabCombat.Left, "แสดงวงกลมระยะ Kill Aura บนพื้น", "แสดงขอบเขตวงกลมรอบตัวบนพื้นเพื่อให้เห็นระยะโจมตีชัดเจน", Config.ShowAuraRing, function(state)
+    Config.ShowAuraRing = state
 end)
 CreateToggle(TabCombat.Left, "ไม่ต้องถืออาวุธ & ไม่ขยับตัว (Zero-Equip)", "ส่งดาเมจโดยไม่ต้องหยิบอาวุธออกจากกระเป๋าและไม่เล่นท่าตี", Config.SilentKillAura, function(state)
     Config.SilentKillAura = state
@@ -2600,8 +2604,38 @@ TrackConn(RunService.RenderStepped:Connect(function()
 end))
 
 -- ==========================================
--- KILL AURA LOOP (ไม่ต้องถืออาวุธ ไม่ต้องกดตี แค่เดินเข้าใกล้ก็โดนดาเมจเลย)
+-- KILL AURA LOOP (ระยะกลาง-ไกล ปรับระยะได้ ไม่ต้องถืออาวุธ ไม่ต้องเดินชิด)
 -- ==========================================
+local AuraRingPart = Instance.new("Part")
+AuraRingPart.Name = "ProScriptAuraRing"
+AuraRingPart.Anchored = true
+AuraRingPart.CanCollide = false
+AuraRingPart.CanQuery = false
+AuraRingPart.CanTouch = false
+AuraRingPart.CastShadow = false
+AuraRingPart.Material = Enum.Material.Neon
+AuraRingPart.Color = Color3.fromRGB(72, 232, 134)
+AuraRingPart.Transparency = 0.65
+AuraRingPart.Shape = Enum.PartType.Cylinder
+AuraRingPart.Size = Vector3.new(0.18, Config.KillAuraRange * 2, Config.KillAuraRange * 2)
+AuraRingPart.Parent = nil
+
+TrackConn(RunService.RenderStepped:Connect(function()
+    local myRoot = GetCharacterRoot(LocalPlayer.Character)
+    if Config.KillAura and Config.ShowAuraRing and myRoot then
+        if AuraRingPart.Parent ~= Workspace then
+            AuraRingPart.Parent = Workspace
+        end
+        local diam = Config.KillAuraRange * 2
+        AuraRingPart.Size = Vector3.new(0.18, diam, diam)
+        AuraRingPart.CFrame = CFrame.new(myRoot.Position - Vector3.new(0, 2.8, 0)) * CFrame.Angles(0, 0, math.rad(90))
+    else
+        if AuraRingPart.Parent ~= nil then
+            AuraRingPart.Parent = nil
+        end
+    end
+end))
+
 local function FindBackpackTools()
     local myChar = LocalPlayer.Character
     local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
@@ -2629,7 +2663,7 @@ local function FindBackpackTools()
     return meleeTool, meleeHandle, gunTool
 end
 
--- ระบบจำรูปแบบการโจมตีจริงอัตโนมัติ (ถ้าผู้เล่นเคยฟันหรือยิงเอง 1 ครั้ง จะจำแพตเทิร์นมาใช้แบบไม่ต้องถืออาวุธตลอดไป)
+-- ระบบจำรูปแบบการโจมตีจริงอัตโนมัติ
 local LearnedCombatPatterns = {}
 local function InstallCombatPatternLearner()
     local env = (getgenv and getgenv()) or _G
@@ -2722,7 +2756,7 @@ local function InstallCombatPatternLearner()
 end
 pcall(InstallCombatPatternLearner)
 
-local function ReplayLearnedPatterns(targetEntry, originPos)
+local function ReplayLearnedPatterns(targetEntry, nearHitOrigin)
     local hitPos = targetEntry.Root.Position
     local hitPart = targetEntry.Model:FindFirstChild("Head") or targetEntry.Root
     for _, pat in pairs(LearnedCombatPatterns) do
@@ -2741,7 +2775,7 @@ local function ReplayLearnedPatterns(targetEntry, originPos)
                 elseif item.kind == "vec3" then
                     callArgs[idx] = hitPos
                 elseif item.kind == "cf" then
-                    callArgs[idx] = CFrame.new(originPos or hitPos, hitPos)
+                    callArgs[idx] = CFrame.new(nearHitOrigin, hitPos)
                 elseif item.kind == "table" then
                     local tbl = {}
                     for k, f in pairs(item.fields) do
@@ -2750,7 +2784,7 @@ local function ReplayLearnedPatterns(targetEntry, originPos)
                         elseif f.kind == "model" then tbl[k] = targetEntry.Model
                         elseif f.kind == "part" then tbl[k] = (f.partName and targetEntry.Model:FindFirstChild(f.partName)) or hitPart
                         elseif f.kind == "vec3" then tbl[k] = hitPos
-                        elseif f.kind == "cf" then tbl[k] = CFrame.new(originPos or hitPos, hitPos)
+                        elseif f.kind == "cf" then tbl[k] = CFrame.new(nearHitOrigin, hitPos)
                         end
                     end
                     callArgs[idx] = tbl
@@ -2777,7 +2811,6 @@ task.spawn(function()
                 if #targets > 0 then
                     local meleeTool, meleeHandle, gunTool = FindBackpackTools()
 
-                    -- หากผู้ใช้เปิด "บังคับถืออาวุธ" เท่านั้นถึงจะหยิบอาวุธใส่มือ (ค่าเริ่มต้นคือไม่ต้องถือ)
                     if Config.AutoEquipForAura then
                         local eq = EquipMeleeWeapon()
                         if eq then
@@ -2786,7 +2819,6 @@ task.spawn(function()
                         end
                     end
 
-                    -- ส่งสัญญาณรอบการโจมตีแบบเงียบ (ตัวละครไม่ต้องขยับท่าฟัน)
                     swingIndex = (swingIndex % 4) + 1
                     FireGameRemote(CombatRemotes, "SwordSwing", swingIndex)
                     FireGameRemote(CombatRemotes, "SwordSwing")
@@ -2795,7 +2827,6 @@ task.spawn(function()
                         pcall(function() meleeTool:Activate() end)
                     end
 
-                    -- Optional Orbit / Backstab Positioning
                     if Config.KillAuraOrbit and targets[1] then
                         orbitAngle = (orbitAngle + 0.55) % (math.pi * 2)
                         local tp = targets[1].Root.Position
@@ -2808,19 +2839,20 @@ task.spawn(function()
                         FireGameRemote(CombatRemotes, "SwordBlock", true)
                     end
 
-                    local originPos = myRoot.Position + Vector3.new(0, 1.5, 0)
-
-                    -- ยิงดาเมจใส่สัตว์และศัตรูในระยะสูงสุด 8 ตัวพร้อมกันแบบไม่ต้องถืออาวุธและไม่ต้องกดตี
-                    local hitLimit = math.min(#targets, 8)
+                    -- ยิงดาเมจระยะกลาง-ไกลใส่เป้าหมายในวงได้สูงสุด 10 ตัวพร้อมกันโดยไม่ต้องเดินชิด
+                    local hitLimit = math.min(#targets, 10)
                     for i = 1, hitLimit do
                         local t = targets[i]
                         local hitPos = t.Root.Position
                         local hitPart = t.Model:FindFirstChild("Head") or t.Root
+                        -- จุดอ้างอิงระยะประชิดเป้าหมาย (ช่วยให้เซิร์ฟเวอร์ผ่านเช็กระยะแม้เรายืนอยู่ห่างๆ)
+                        local nearOrigin = hitPos + Vector3.new(0, 1.2, 2.2)
+                        local aimDir = (hitPos - nearOrigin).Unit
 
-                        -- 1) เล่นแพตเทิร์นจริงที่เรียนรู้ไว้ (ถ้ามี)
-                        ReplayLearnedPatterns(t, originPos)
+                        -- 1) เล่นแพตเทิร์นจริงที่เรียนรู้ไว้
+                        ReplayLearnedPatterns(t, nearOrigin)
 
-                        -- 2) ยิง SwordHit ทุกรูปแบบพร้อมอ้างอิง Machete ในกระเป๋า (ไม่ต้องถือ)
+                        -- 2) ยิง SwordHit ทุกรูปแบบโดยไม่ต้องถืออาวุธ
                         FireGameRemote(CombatRemotes, "SwordHit", t.Model, hitPart, hitPos, meleeTool)
                         FireGameRemote(CombatRemotes, "SwordHit", t.Model, hitPos, meleeTool)
                         FireGameRemote(CombatRemotes, "SwordHit", hitPart, hitPos)
@@ -2828,23 +2860,22 @@ task.spawn(function()
                         FireGameRemote(CombatRemotes, "SwordHit", t.Model)
                         FireGameRemote(CombatRemotes, "SwordHitEffect", hitPos)
 
-                        -- 3) ยิงดาเมจปืน Double Barrel จากกระเป๋า (ไม่ต้องถือปืน)
+                        -- 3) ยิงดาเมจปืนระยะไกลจากกระเป๋าโดยไม่ต้องถือปืน (GunFire + DuoGunsShot)
                         if Config.UseGunRemoteAura then
-                            local dir = (hitPos - originPos).Unit
-                            FireGameRemote(CombatRemotes, "GunFire", originPos, hitPos, hitPart, t.Model, gunTool)
+                            FireGameRemote(CombatRemotes, "GunFire", nearOrigin, hitPos, hitPart, t.Model, gunTool)
                             FireGameRemote(CombatRemotes, "GunFire", {
-                                Origin = originPos,
-                                Direction = dir,
+                                Origin = nearOrigin,
+                                Direction = aimDir,
                                 HitPart = hitPart,
                                 HitPosition = hitPos,
                                 Target = t.Model,
                                 Humanoid = t.Humanoid,
                                 Tool = gunTool
                             })
-                            FireGameRemote(CombatRemotes, "DuoGunsShot", originPos, hitPos, hitPart)
+                            FireGameRemote(CombatRemotes, "DuoGunsShot", nearOrigin, hitPos, hitPart)
                         end
 
-                        -- 4) ยิงสกิลอาคม & ดูดเลือดใส่เป้าหมายโดยตรง
+                        -- 4) ยิงสกิลอาคมระยะไกลใส่เป้าหมายโดยตรง
                         FireGameRemote(SkillsFolder, "AkomSkillHit", t.Model, hitPos)
                         if Config.AutoAkomSkill then
                             FireGameRemote(SkillsFolder, "AkomSkillRequest", hitPos, t.Model)
@@ -2852,18 +2883,26 @@ task.spawn(function()
                             FireGameRemote(CombatRemotes, "SwordSkill", hitPos, t.Model)
                         end
 
-                        -- 5) Touch Hitbox จากตัวละครและอาวุธในกระเป๋าโดยไม่ต้องถือ
-                        if type(firetouchinterest) == "function" and t.Root then
-                            if meleeHandle then
+                        -- 5) ขยาย Hitbox ชั่วคราวในระยะ + Touch Hitbox จากระยะไกล
+                        if t.Root and t.Root:IsA("BasePart") then
+                            pcall(function()
+                                if t.Root.Size.Magnitude < 14 then
+                                    t.Root.Size = Vector3.new(10, 10, 10)
+                                    t.Root.CanCollide = false
+                                end
+                            end)
+                            if type(firetouchinterest) == "function" then
+                                if meleeHandle then
+                                    pcall(function()
+                                        firetouchinterest(meleeHandle, t.Root, 0)
+                                        firetouchinterest(meleeHandle, t.Root, 1)
+                                    end)
+                                end
                                 pcall(function()
-                                    firetouchinterest(meleeHandle, t.Root, 0)
-                                    firetouchinterest(meleeHandle, t.Root, 1)
+                                    firetouchinterest(myRoot, t.Root, 0)
+                                    firetouchinterest(myRoot, t.Root, 1)
                                 end)
                             end
-                            pcall(function()
-                                firetouchinterest(myRoot, t.Root, 0)
-                                firetouchinterest(myRoot, t.Root, 1)
-                            end)
                         end
                     end
                 end
@@ -3112,6 +3151,7 @@ UnloadAll = function()
     for _, bb in ipairs(CreatedWorldBillboards) do
         pcall(function() if bb then bb:Destroy() end end)
     end
+    if AuraRingPart then pcall(function() AuraRingPart:Destroy() end) end
     if FlyBV then pcall(function() FlyBV:Destroy() end) end
     if FlyBG then pcall(function() FlyBG:Destroy() end) end
     pcall(function() RunService:Set3dRenderingEnabled(true) end)

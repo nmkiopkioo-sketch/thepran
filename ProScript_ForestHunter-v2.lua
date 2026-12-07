@@ -1,5 +1,5 @@
 -- =====================================================================
--- เรื่องโปร Hub | ProScript v2 · PlaceId 88776416366388 (Passive Walk-Near Damage + ESP)
+-- เรื่องโปร Hub | ProScript v4 · PlaceId 88776416366388 (Zero-Equip Hands-Free Kill Aura + ESP)
 -- ช่องนี้เรื่องโปร | ดิสคอร์ด: https://discord.gg/vUx3GPDEQ6
 -- ฟีเจอร์ครบ: ESP (ผู้เล่น/ผี/สัตว์ร้าย/โจร/ของตก) + Kill Aura เดินมีดาเมจ + วิ่งไว + บิน + ฟาร์ม
 -- ไวยากรณ์ Lua 5.1 บริสุทธิ์ 100% พร้อมแปลงโค้ด (Obfuscator Safe)
@@ -102,11 +102,13 @@ end
 
 -- Runtime Configuration State
 local Config = {
-    -- Kill Aura & Combat (Passive Walk-Near Damage)
+    -- Kill Aura & Combat (Hands-Free Zero-Equip Walk-Near Damage)
     KillAura = false,
-    KillAuraRange = 55,
+    KillAuraRange = 65,
+    KillAuraRate = 0.08,
     SilentKillAura = true,
     AutoEquipForAura = false,
+    UseGunRemoteAura = true,
     KillAuraAllNPCs = true,
     KillAuraGhosts = true,
     KillAuraBeasts = true,
@@ -114,7 +116,7 @@ local Config = {
     KillAuraAnimals = true,
     KillAuraPlayers = false,
     KillAuraOrbit = false,
-    AutoAkomSkill = false,
+    AutoAkomSkill = true,
     AutoBlock = false,
     CameraLock = false,
     CamFOVShow = false,
@@ -1611,8 +1613,9 @@ local function GatherKillAuraTargets(maxRange)
 
         local hum = mob:FindFirstChildOfClass("Humanoid")
         local root = GetCharacterRoot(mob)
-        local hp = mob:GetAttribute("Health")
-        local isAlive = (hum and hum.Health > 0) or (type(hp) == "number" and hp > 0) or (not hum and hp == nil)
+        local hp = mob:GetAttribute("Health") or mob:GetAttribute("HP")
+        local deadAttr = mob:GetAttribute("Dead") or mob:GetAttribute("IsDead")
+        local isAlive = (deadAttr ~= true) and ((hum and hum.Health > 0) or (type(hp) == "number" and hp > 0) or (not hum and hp == nil))
         if root and isAlive then
             local d = (root.Position - myRoot.Position).Magnitude
             if d <= maxRange then
@@ -1691,16 +1694,19 @@ local TabSetting= CreateCategoryTab("ตั้งค่าเมนู", 5, "ป
 -- ==========================================
 -- TAB 1: ต่อสู้ (KILL AURA & COMBAT)
 -- ==========================================
-CreateToggle(TabCombat.Left, "เปิด Kill Aura (เดินใกล้โดนดาเมจเลย)", "แค่เดินเข้าใกล้สัตว์หรือศัตรูก็ทำดาเมจทันทีโดยไม่ต้องกดตี", Config.KillAura, function(state)
+CreateToggle(TabCombat.Left, "เปิด Kill Aura (เดินเฉยๆ ก็ตาย/โดนดาเมจ)", "ไม่ต้องถืออาวุธ ไม่ต้องกดอะไร แค่เดินเข้าใกล้สัตว์หรือศัตรูก็โดนดาเมจทันที", Config.KillAura, function(state)
     Config.KillAura = state
 end)
-CreateSlider(TabCombat.Left, "ระยะ Kill Aura (หน่วย)", 10, 150, Config.KillAuraRange, function(val)
+CreateSlider(TabCombat.Left, "ระยะ Kill Aura รอบตัว (หน่วย)", 10, 160, Config.KillAuraRange, function(val)
     Config.KillAuraRange = val
 end)
-CreateToggle(TabCombat.Left, "โหมดเดินเฉยๆ ก็โดนดาเมจ (ไม่ฟันโชว์)", "ส่งดาเมจเข้าเป้าอัตโนมัติโดยตัวละครไม่ต้องขยับท่าฟัน", Config.SilentKillAura, function(state)
+CreateToggle(TabCombat.Left, "ไม่ต้องถืออาวุธ & ไม่ขยับตัว (Zero-Equip)", "ส่งดาเมจโดยไม่ต้องหยิบอาวุธออกจากกระเป๋าและไม่เล่นท่าตี", Config.SilentKillAura, function(state)
     Config.SilentKillAura = state
 end)
-CreateToggle(TabCombat.Left, "ถืออาวุธอัตโนมัติ (ถ้าเซิร์ฟบังคับถือ)", "เปิดเฉพาะกรณีที่อาวุธต้องถือในมือถึงจะคิดดาเมจ", Config.AutoEquipForAura, function(state)
+CreateToggle(TabCombat.Left, "ยิงดาเมจปืนลูกซองเสริมอัตโนมัติ (ไม่ถือปืน)", "ส่งดาเมจ GunFire จากกระเป๋าเข้าเป้าอัตโนมัติเพื่อให้ตายไวขึ้น", Config.UseGunRemoteAura, function(state)
+    Config.UseGunRemoteAura = state
+end)
+CreateToggle(TabCombat.Left, "บังคับถืออาวุธอัตโนมัติ (ปิดไว้ถ้าไม่ต้องการถือ)", "เปิดเฉพาะกรณีที่เซิร์ฟเวอร์บังคับให้ถืออาวุธในมือเท่านั้น", Config.AutoEquipForAura, function(state)
     Config.AutoEquipForAura = state
 end)
 CreateToggle(TabCombat.Left, "ล่าสัตว์ทั่วไป (Animals)", "เปิดให้ Kill Aura โจมตีสัตว์ป่าทุกชนิดอัตโนมัติ", Config.KillAuraAnimals, function(state)
@@ -2594,37 +2600,171 @@ TrackConn(RunService.RenderStepped:Connect(function()
 end))
 
 -- ==========================================
--- KILL AURA LOOP (เดินใกล้โดนดาเมจอัตโนมัติ ตัวละครไม่ต้องทำอะไร)
+-- KILL AURA LOOP (ไม่ต้องถืออาวุธ ไม่ต้องกดตี แค่เดินเข้าใกล้ก็โดนดาเมจเลย)
 -- ==========================================
-local function FindAnyWeaponHandle(myChar)
-    if myChar then
-        local held = myChar:FindFirstChildOfClass("Tool")
-        if held then
-            local h = held:FindFirstChild("Handle") or held:FindFirstChildWhichIsA("BasePart")
-            if h then return held, h end
-        end
-    end
+local function FindBackpackTools()
+    local myChar = LocalPlayer.Character
     local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
-    if bp then
-        local machete = bp:FindFirstChild("Machete")
-        if machete then
-            local h = machete:FindFirstChild("Handle") or machete:FindFirstChildWhichIsA("BasePart")
-            if h then return machete, h end
-        end
-        for _, t in ipairs(bp:GetChildren()) do
+    local meleeTool, meleeHandle, gunTool = nil, nil, nil
+
+    local function inspectContainer(container)
+        if not container then return end
+        for _, t in ipairs(container:GetChildren()) do
             if t:IsA("Tool") then
                 local nl = string.lower(t.Name)
-                if string.find(nl, "machete") or string.find(nl, "sword") or string.find(nl, "axe") or string.find(nl, "knife") or string.find(nl, "spear") or string.find(nl, "duo") then
-                    local h = t:FindFirstChild("Handle") or t:FindFirstChildWhichIsA("BasePart")
-                    if h then return t, h end
+                if string.find(nl, "barrel", 1, true) or string.find(nl, "gun", 1, true) or string.find(nl, "shotgun", 1, true) or string.find(nl, "rifle", 1, true) then
+                    if not gunTool then gunTool = t end
+                elseif not string.find(nl, "bandage", 1, true) and not string.find(nl, "lantern", 1, true) and not string.find(nl, "meat", 1, true) then
+                    if not meleeTool then
+                        meleeTool = t
+                        meleeHandle = t:FindFirstChild("Handle") or t:FindFirstChildWhichIsA("BasePart")
+                    end
                 end
             end
         end
     end
-    return nil, nil
+
+    inspectContainer(myChar)
+    inspectContainer(bp)
+    return meleeTool, meleeHandle, gunTool
+end
+
+-- ระบบจำรูปแบบการโจมตีจริงอัตโนมัติ (ถ้าผู้เล่นเคยฟันหรือยิงเอง 1 ครั้ง จะจำแพตเทิร์นมาใช้แบบไม่ต้องถืออาวุธตลอดไป)
+local LearnedCombatPatterns = {}
+local function InstallCombatPatternLearner()
+    local env = (getgenv and getgenv()) or _G
+    if env.__PROSCRIPT_FH_LEARNER then return end
+    local wrap = (type(newcclosure) == "function" and newcclosure) or function(fn) return fn end
+    local hasCheckCaller = type(checkcaller) == "function"
+
+    local watchNames = {
+        SwordHit = true,
+        GunFire = true,
+        AkomSkillHit = true,
+        AkomSkillRequest = true,
+        DuoGunsShot = true,
+        SwordSkill = true
+    }
+
+    local function recordCall(remoteObj, argsTable)
+        local rName = remoteObj.Name
+        if not watchNames[rName] then return end
+        local template = {}
+        for idx = 1, argsTable.n do
+            local v = argsTable[idx]
+            local tv = typeof(v)
+            if tv == "Instance" then
+                if v:IsA("Humanoid") then
+                    template[idx] = { kind = "hum" }
+                elseif v:IsA("Model") and not Players:GetPlayerFromCharacter(v) then
+                    template[idx] = { kind = "model" }
+                elseif v:IsA("BasePart") and v.Parent and v.Parent:IsA("Model") and not Players:GetPlayerFromCharacter(v.Parent) then
+                    template[idx] = { kind = "part", partName = v.Name }
+                else
+                    template[idx] = { kind = "raw", val = v }
+                end
+            elseif tv == "Vector3" then
+                template[idx] = { kind = "vec3" }
+            elseif tv == "CFrame" then
+                template[idx] = { kind = "cf" }
+            elseif tv == "table" then
+                local sub = {}
+                for k, sv in pairs(v) do
+                    local stv = typeof(sv)
+                    if stv == "Instance" then
+                        if sv:IsA("Humanoid") then
+                            sub[k] = { kind = "hum" }
+                        elseif sv:IsA("Model") then
+                            sub[k] = { kind = "model" }
+                        elseif sv:IsA("BasePart") then
+                            sub[k] = { kind = "part", partName = sv.Name }
+                        else
+                            sub[k] = { kind = "raw", val = sv }
+                        end
+                    elseif stv == "Vector3" then
+                        sub[k] = { kind = "vec3" }
+                    elseif stv == "CFrame" then
+                        sub[k] = { kind = "cf" }
+                    else
+                        sub[k] = { kind = "raw", val = sv }
+                    end
+                end
+                template[idx] = { kind = "table", fields = sub }
+            else
+                template[idx] = { kind = "raw", val = v }
+            end
+        end
+        LearnedCombatPatterns[rName] = {
+            remote = remoteObj,
+            n = argsTable.n,
+            template = template
+        }
+    end
+
+    if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
+        local old
+        local ok = pcall(function()
+            old = hookmetamethod(game, "__namecall", wrap(function(self, ...)
+                if not (hasCheckCaller and checkcaller()) and typeof(self) == "Instance" then
+                    local m = getnamecallmethod()
+                    if m == "FireServer" and watchNames[self.Name] then
+                        local a = _pack(...)
+                        task.spawn(recordCall, self, a)
+                    end
+                end
+                return old(self, ...)
+            end))
+        end)
+        if ok and old then
+            env.__PROSCRIPT_FH_LEARNER = true
+        end
+    end
+end
+pcall(InstallCombatPatternLearner)
+
+local function ReplayLearnedPatterns(targetEntry, originPos)
+    local hitPos = targetEntry.Root.Position
+    local hitPart = targetEntry.Model:FindFirstChild("Head") or targetEntry.Root
+    for _, pat in pairs(LearnedCombatPatterns) do
+        if pat.remote and pat.remote.Parent then
+            local callArgs = {}
+            for idx = 1, pat.n do
+                local item = pat.template[idx]
+                if not item or item.kind == "raw" then
+                    callArgs[idx] = item and item.val or nil
+                elseif item.kind == "hum" then
+                    callArgs[idx] = targetEntry.Humanoid or targetEntry.Model:FindFirstChildOfClass("Humanoid")
+                elseif item.kind == "model" then
+                    callArgs[idx] = targetEntry.Model
+                elseif item.kind == "part" then
+                    callArgs[idx] = (item.partName and targetEntry.Model:FindFirstChild(item.partName)) or hitPart
+                elseif item.kind == "vec3" then
+                    callArgs[idx] = hitPos
+                elseif item.kind == "cf" then
+                    callArgs[idx] = CFrame.new(originPos or hitPos, hitPos)
+                elseif item.kind == "table" then
+                    local tbl = {}
+                    for k, f in pairs(item.fields) do
+                        if f.kind == "raw" then tbl[k] = f.val
+                        elseif f.kind == "hum" then tbl[k] = targetEntry.Humanoid
+                        elseif f.kind == "model" then tbl[k] = targetEntry.Model
+                        elseif f.kind == "part" then tbl[k] = (f.partName and targetEntry.Model:FindFirstChild(f.partName)) or hitPart
+                        elseif f.kind == "vec3" then tbl[k] = hitPos
+                        elseif f.kind == "cf" then tbl[k] = CFrame.new(originPos or hitPos, hitPos)
+                        end
+                    end
+                    callArgs[idx] = tbl
+                end
+            end
+            pcall(function()
+                pat.remote:FireServer(_unpack(callArgs, 1, pat.n))
+            end)
+        end
+    end
 end
 
 local orbitAngle = 0
+local swingIndex = 0
 task.spawn(function()
     while ScreenGui.Parent do
         if Config.KillAura then
@@ -2635,23 +2775,24 @@ task.spawn(function()
 
                 local targets = GatherKillAuraTargets(Config.KillAuraRange)
                 if #targets > 0 then
-                    local tool, handle = FindAnyWeaponHandle(myChar)
+                    local meleeTool, meleeHandle, gunTool = FindBackpackTools()
 
-                    -- ถืออาวุธหรือเล่นท่าฟันเฉพาะเมื่อปิดโหมด Silent หรือเปิด AutoEquipForAura
+                    -- หากผู้ใช้เปิด "บังคับถืออาวุธ" เท่านั้นถึงจะหยิบอาวุธใส่มือ (ค่าเริ่มต้นคือไม่ต้องถือ)
                     if Config.AutoEquipForAura then
-                        tool = EquipMeleeWeapon() or tool
-                        if tool then
-                            handle = tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart") or handle
+                        local eq = EquipMeleeWeapon()
+                        if eq then
+                            meleeTool = eq
+                            meleeHandle = eq:FindFirstChild("Handle") or eq:FindFirstChildWhichIsA("BasePart") or meleeHandle
                         end
                     end
-                    if not Config.SilentKillAura then
-                        if not tool then
-                            tool = EquipMeleeWeapon()
-                        end
-                        if tool then
-                            pcall(function() tool:Activate() end)
-                        end
-                        FireGameRemote(CombatRemotes, "SwordSwing")
+
+                    -- ส่งสัญญาณรอบการโจมตีแบบเงียบ (ตัวละครไม่ต้องขยับท่าฟัน)
+                    swingIndex = (swingIndex % 4) + 1
+                    FireGameRemote(CombatRemotes, "SwordSwing", swingIndex)
+                    FireGameRemote(CombatRemotes, "SwordSwing")
+
+                    if not Config.SilentKillAura and meleeTool then
+                        pcall(function() meleeTool:Activate() end)
                     end
 
                     -- Optional Orbit / Backstab Positioning
@@ -2667,34 +2808,56 @@ task.spawn(function()
                         FireGameRemote(CombatRemotes, "SwordBlock", true)
                     end
 
-                    -- ยิงดาเมจใส่สัตว์และศัตรูในระยะสูงสุด 8 ตัวพร้อมกันโดยไม่ต้องกดตี
+                    local originPos = myRoot.Position + Vector3.new(0, 1.5, 0)
+
+                    -- ยิงดาเมจใส่สัตว์และศัตรูในระยะสูงสุด 8 ตัวพร้อมกันแบบไม่ต้องถืออาวุธและไม่ต้องกดตี
                     local hitLimit = math.min(#targets, 8)
                     for i = 1, hitLimit do
                         local t = targets[i]
                         local hitPos = t.Root.Position
                         local hitPart = t.Model:FindFirstChild("Head") or t.Root
 
-                        FireGameRemote(CombatRemotes, "SwordHit", t.Model, hitPos)
-                        FireGameRemote(CombatRemotes, "SwordHit", t.Humanoid or t.Model, hitPos)
+                        -- 1) เล่นแพตเทิร์นจริงที่เรียนรู้ไว้ (ถ้ามี)
+                        ReplayLearnedPatterns(t, originPos)
+
+                        -- 2) ยิง SwordHit ทุกรูปแบบพร้อมอ้างอิง Machete ในกระเป๋า (ไม่ต้องถือ)
+                        FireGameRemote(CombatRemotes, "SwordHit", t.Model, hitPart, hitPos, meleeTool)
+                        FireGameRemote(CombatRemotes, "SwordHit", t.Model, hitPos, meleeTool)
                         FireGameRemote(CombatRemotes, "SwordHit", hitPart, hitPos)
+                        FireGameRemote(CombatRemotes, "SwordHit", t.Humanoid or t.Model, hitPos)
                         FireGameRemote(CombatRemotes, "SwordHit", t.Model)
                         FireGameRemote(CombatRemotes, "SwordHitEffect", hitPos)
-                        FireGameRemote(SkillsFolder, "AkomSkillHit", t.Model, hitPos)
 
+                        -- 3) ยิงดาเมจปืน Double Barrel จากกระเป๋า (ไม่ต้องถือปืน)
+                        if Config.UseGunRemoteAura then
+                            local dir = (hitPos - originPos).Unit
+                            FireGameRemote(CombatRemotes, "GunFire", originPos, hitPos, hitPart, t.Model, gunTool)
+                            FireGameRemote(CombatRemotes, "GunFire", {
+                                Origin = originPos,
+                                Direction = dir,
+                                HitPart = hitPart,
+                                HitPosition = hitPos,
+                                Target = t.Model,
+                                Humanoid = t.Humanoid,
+                                Tool = gunTool
+                            })
+                            FireGameRemote(CombatRemotes, "DuoGunsShot", originPos, hitPos, hitPart)
+                        end
+
+                        -- 4) ยิงสกิลอาคม & ดูดเลือดใส่เป้าหมายโดยตรง
+                        FireGameRemote(SkillsFolder, "AkomSkillHit", t.Model, hitPos)
                         if Config.AutoAkomSkill then
                             FireGameRemote(SkillsFolder, "AkomSkillRequest", hitPos, t.Model)
                             FireGameRemote(SkillsFolder, "AkomSkill2Request", hitPos, t.Model)
                             FireGameRemote(CombatRemotes, "SwordSkill", hitPos, t.Model)
-                            FireGameRemote(CombatRemotes, "DuoSpin", hitPos)
-                            FireGameRemote(CombatRemotes, "DuoV", hitPos)
                         end
 
-                        -- Touch Hitbox ทั้งจาก Handle อาวุธและจากตัวละครโดยตรง
+                        -- 5) Touch Hitbox จากตัวละครและอาวุธในกระเป๋าโดยไม่ต้องถือ
                         if type(firetouchinterest) == "function" and t.Root then
-                            if handle then
+                            if meleeHandle then
                                 pcall(function()
-                                    firetouchinterest(handle, t.Root, 0)
-                                    firetouchinterest(handle, t.Root, 1)
+                                    firetouchinterest(meleeHandle, t.Root, 0)
+                                    firetouchinterest(meleeHandle, t.Root, 1)
                                 end)
                             end
                             pcall(function()
@@ -2706,7 +2869,7 @@ task.spawn(function()
                 end
             end)
         end
-        task.wait(0.1)
+        task.wait(Config.KillAuraRate)
     end
 end)
 

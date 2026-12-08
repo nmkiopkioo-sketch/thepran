@@ -1,5 +1,5 @@
 -- =====================================================================
--- เรื่องโปร Hub | ProScript Mobile · PlaceId 88776416366388 (เฉพาะมือถือ 100% · Kill Aura เดินมีดาเมจ + ออโต้ตัดไม้ตีเรื่อยๆ)
+-- เรื่องโปร Hub | ProScript Mobile v2 · PlaceId 88776416366388 (เฉพาะมือถือ · Kill Aura ไม่ตีดาเมจเข้ารัวๆ + ออโต้ตัดไม้)
 -- ช่องนี้เรื่องโปร | ดิสคอร์ด: https://discord.gg/vUx3GPDEQ6
 -- ฟีเจอร์ครบ: ESP (ผู้เล่น/ผี/สัตว์ร้าย/โจร/ของตก) + Kill Aura เดินมีดาเมจ + วิ่งไว + บิน + ฟาร์ม
 -- ไวยากรณ์ Lua 5.1 บริสุทธิ์ 100% พร้อมแปลงโค้ด (Obfuscator Safe)
@@ -1725,7 +1725,7 @@ local TabSetting= CreateCategoryTab("ตั้งค่าเมนู", 5, "ป
 -- ==========================================
 -- TAB 1: ต่อสู้ (KILL AURA & COMBAT)
 -- ==========================================
-CreateToggle(TabCombat.Left, "เปิด Kill Aura (มือถือ · เดินใกล้มีดาเมจ)", "แค่เดินเข้าใกล้สัตว์ ผี หรือศัตรู ดาเมจเข้าทันทีอัตโนมัติ", Config.KillAura, function(state)
+CreateToggle(TabCombat.Left, "เปิด Kill Aura (ไม่ตี · ยืน/เดินใกล้ดาเมจเข้ารัวๆ)", "ถือมีดเฉยๆ ไม่ต้องกดตี เดินหรือยืนใกล้สัตว์/ผี/ศัตรู ดาเมจเข้ารัวๆ ทันที", Config.KillAura, function(state)
     Config.KillAura = state
 end)
 CreateSlider(TabCombat.Left, "ระยะ Kill Aura (หน่วย)", 10, 100, Config.KillAuraRange, function(val)
@@ -2701,8 +2701,13 @@ task.spawn(function()
 end)
 
 -- ==========================================
--- KILL AURA LOOP (มือถือ · เดินเข้าใกล้มีดาเมจทันที ไม่มีวงเกะกะ)
+-- KILL AURA LOOP (มือถือ · ถือมีดเฉยๆ ไม่กดตี ดาเมจเข้ารัวๆ ยืนหรือเดินใกล้คือตาย)
 -- ==========================================
+local CachedSwordSwing = GetRemoteByPath(CombatRemotes, "SwordSwing")
+local CachedSwordHit = GetRemoteByPath(CombatRemotes, "SwordHit")
+local CachedSwordHitEffect = GetRemoteByPath(CombatRemotes, "SwordHitEffect")
+local CachedAkomSkillHit = GetRemoteByPath(SkillsFolder, "AkomSkillHit")
+
 local orbitAngle = 0
 task.spawn(function()
     while ScreenGui.Parent do
@@ -2714,12 +2719,10 @@ task.spawn(function()
 
                 local targets = GatherKillAuraTargets(Config.KillAuraRange)
                 if #targets > 0 then
+                    -- ถือมีดไว้ในมือเฉยๆ (ห้ามเรียก tool:Activate() เด็ดขาด เพื่อไม่ให้ตัวละครเล่นท่าตีหรือเดินช้า)
                     local tool = EquipMeleeWeapon()
-                    if tool then
-                        pcall(function() tool:Activate() end)
-                    end
+                    local handle = tool and (tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart"))
 
-                    -- Optional Orbit / Backstab Positioning
                     if Config.KillAuraOrbit and targets[1] then
                         orbitAngle = (orbitAngle + 0.55) % (math.pi * 2)
                         local tp = targets[1].Root.Position
@@ -2728,40 +2731,67 @@ task.spawn(function()
                         myRoot.CFrame = CFrame.new(tp + offset, tp)
                     end
 
-                    -- Swing & Block State
-                    FireGameRemote(CombatRemotes, "SwordSwing")
+                    -- รีเฟรช Remote ถ้ายังเป็น nil
+                    if not (CachedSwordSwing and CachedSwordSwing.Parent) then
+                        CachedSwordSwing = GetRemoteByPath(CombatRemotes, "SwordSwing")
+                    end
+                    if not (CachedSwordHit and CachedSwordHit.Parent) then
+                        CachedSwordHit = GetRemoteByPath(CombatRemotes, "SwordHit")
+                    end
+                    if not (CachedSwordHitEffect and CachedSwordHitEffect.Parent) then
+                        CachedSwordHitEffect = GetRemoteByPath(CombatRemotes, "SwordHitEffect")
+                    end
+                    if not (CachedAkomSkillHit and CachedAkomSkillHit.Parent) then
+                        CachedAkomSkillHit = GetRemoteByPath(SkillsFolder, "AkomSkillHit")
+                    end
+
+                    -- ส่งสัญญาณเปิดรอบดาเมจฝั่งเซิร์ฟเวอร์โดยตัวละครไม่ขยับตี
+                    if CachedSwordSwing then
+                        pcall(function() CachedSwordSwing:FireServer() end)
+                    end
                     if Config.AutoBlock then
                         FireGameRemote(CombatRemotes, "SwordBlock", true)
                     end
 
-                    -- Strike up to 6 closest targets per cycle
-                    local hitLimit = math.min(#targets, 6)
+                    -- ยิงดาเมจเข้ารัวๆ ใส่เป้าหมายใกล้สุดสูงสุด 8 ตัวพร้อมกัน
+                    local hitLimit = math.min(#targets, 8)
                     for i = 1, hitLimit do
                         local t = targets[i]
                         local hitPos = t.Root.Position
-                        FireGameRemote(CombatRemotes, "SwordHit", t.Model, hitPos)
-                        FireGameRemote(CombatRemotes, "SwordHit", t.Humanoid or t.Model, hitPos)
-                        FireGameRemote(CombatRemotes, "SwordHitEffect", hitPos)
+                        local hitPart = t.Model:FindFirstChild("Head") or t.Root
+
+                        if CachedSwordHit then
+                            pcall(function()
+                                CachedSwordHit:FireServer(t.Model, hitPos)
+                                CachedSwordHit:FireServer(t.Model, hitPart, hitPos)
+                                CachedSwordHit:FireServer(hitPart, hitPos)
+                                if t.Humanoid then
+                                    CachedSwordHit:FireServer(t.Humanoid, hitPos)
+                                end
+                            end)
+                        end
+                        if CachedSwordHitEffect then
+                            pcall(function() CachedSwordHitEffect:FireServer(hitPos) end)
+                        end
+                        if CachedAkomSkillHit then
+                            pcall(function() CachedAkomSkillHit:FireServer(t.Model, hitPos) end)
+                        end
 
                         if Config.AutoAkomSkill then
                             FireGameRemote(SkillsFolder, "AkomSkillRequest", hitPos, t.Model)
-                            FireGameRemote(SkillsFolder, "AkomSkillHit", t.Model, hitPos)
                             FireGameRemote(SkillsFolder, "AkomSkill2Request", hitPos, t.Model)
                             FireGameRemote(CombatRemotes, "SwordSkill", hitPos, t.Model)
                             FireGameRemote(CombatRemotes, "DuoSpin", hitPos)
                             FireGameRemote(CombatRemotes, "DuoV", hitPos)
                         end
 
-                        -- FireTouchInterest on weapon handle & character root
+                        -- สัมผัส Hitbox อาวุธและตัวละครโดยตรง
                         if type(firetouchinterest) == "function" and t.Root then
-                            if tool then
-                                local handle = tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart")
-                                if handle then
-                                    pcall(function()
-                                        firetouchinterest(handle, t.Root, 0)
-                                        firetouchinterest(handle, t.Root, 1)
-                                    end)
-                                end
+                            if handle then
+                                pcall(function()
+                                    firetouchinterest(handle, t.Root, 0)
+                                    firetouchinterest(handle, t.Root, 1)
+                                end)
                             end
                             pcall(function()
                                 firetouchinterest(myRoot, t.Root, 0)
@@ -2772,7 +2802,7 @@ task.spawn(function()
                 end
             end)
         end
-        task.wait(0.14)
+        task.wait(0.06)
     end
 end)
 

@@ -1,5 +1,5 @@
 -- =====================================================================
--- เรื่องโปร Hub | ProScript Mobile v2 · PlaceId 88776416366388 (เฉพาะมือถือ · Kill Aura ไม่ตีดาเมจเข้ารัวๆ + ออโต้ตัดไม้)
+-- เรื่องโปร Hub | ProScript Mobile v3 · PlaceId 88776416366388 (เฉพาะมือถือ · Kill Aura ดาเมจเข้ารัวๆ ไม่ติดท่าตี + ออโต้ตัดไม้)
 -- ช่องนี้เรื่องโปร | ดิสคอร์ด: https://discord.gg/vUx3GPDEQ6
 -- ฟีเจอร์ครบ: ESP (ผู้เล่น/ผี/สัตว์ร้าย/โจร/ของตก) + Kill Aura เดินมีดาเมจ + วิ่งไว + บิน + ฟาร์ม
 -- ไวยากรณ์ Lua 5.1 บริสุทธิ์ 100% พร้อมแปลงโค้ด (Obfuscator Safe)
@@ -2452,6 +2452,27 @@ TrackConn(RunService.RenderStepped:Connect(function()
 
         if Config.SpeedBoost and not myHum.SeatPart then
             myHum.WalkSpeed = Config.WalkSpeed
+        elseif Config.KillAura and not myHum.SeatPart then
+            if myHum.WalkSpeed < 16 then
+                myHum.WalkSpeed = 16
+            end
+        end
+
+        if Config.KillAura and not Config.AutoChopWood then
+            local animator = myHum:FindFirstChildOfClass("Animator")
+            if animator then
+                for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
+                    local an = string.lower(tr.Name)
+                    if string.find(an, "swing", 1, true)
+                        or string.find(an, "slash", 1, true)
+                        or string.find(an, "attack", 1, true)
+                        or string.find(an, "hit", 1, true)
+                        or string.find(an, "chop", 1, true)
+                        or string.find(an, "machete", 1, true) then
+                        pcall(function() tr:Stop(0) end)
+                    end
+                end
+            end
         end
 
         if Config.HighJump then
@@ -2701,7 +2722,7 @@ task.spawn(function()
 end)
 
 -- ==========================================
--- KILL AURA LOOP (มือถือ · ถือมีดเฉยๆ ไม่กดตี ดาเมจเข้ารัวๆ ยืนหรือเดินใกล้คือตาย)
+-- KILL AURA LOOP (มือถือ · เปิดรอบดาเมจจริง + ตัดท่าฟันออก ยืน/เดินใกล้ดาเมจเข้ารัวๆ)
 -- ==========================================
 local CachedSwordSwing = GetRemoteByPath(CombatRemotes, "SwordSwing")
 local CachedSwordHit = GetRemoteByPath(CombatRemotes, "SwordHit")
@@ -2714,14 +2735,45 @@ task.spawn(function()
         if Config.KillAura then
             pcall(function()
                 local myChar = LocalPlayer.Character
+                local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
                 local myRoot = GetCharacterRoot(myChar)
                 if not myRoot then return end
 
                 local targets = GatherKillAuraTargets(Config.KillAuraRange)
                 if #targets > 0 then
-                    -- ถือมีดไว้ในมือเฉยๆ (ห้ามเรียก tool:Activate() เด็ดขาด เพื่อไม่ให้ตัวละครเล่นท่าตีหรือเดินช้า)
                     local tool = EquipMeleeWeapon()
                     local handle = tool and (tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart"))
+
+                    -- เปิดรอบโจมตีของมีดเพื่อให้เซิร์ฟเวอร์อนุมัติดาเมจ 100%
+                    if tool then
+                        pcall(function() tool:Activate() end)
+                        task.delay(0.05, function()
+                            if tool and tool.Parent then
+                                pcall(function() tool:Deactivate() end)
+                            end
+                        end)
+                    end
+
+                    -- ตัดแอนิเมชันฟันและล็อกความเร็วเดินทันที ทำให้ถือมีดนิ่งๆ และวิ่งตามสัตว์ได้เต็มสปีด
+                    if myHum and not Config.AutoChopWood then
+                        if myHum.WalkSpeed < (Config.SpeedBoost and Config.WalkSpeed or 16) then
+                            myHum.WalkSpeed = Config.SpeedBoost and Config.WalkSpeed or 16
+                        end
+                        local animator = myHum:FindFirstChildOfClass("Animator")
+                        if animator then
+                            for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
+                                local an = string.lower(tr.Name)
+                                if string.find(an, "swing", 1, true)
+                                    or string.find(an, "slash", 1, true)
+                                    or string.find(an, "attack", 1, true)
+                                    or string.find(an, "hit", 1, true)
+                                    or string.find(an, "chop", 1, true)
+                                    or string.find(an, "machete", 1, true) then
+                                    pcall(function() tr:Stop(0) end)
+                                end
+                            end
+                        end
+                    end
 
                     if Config.KillAuraOrbit and targets[1] then
                         orbitAngle = (orbitAngle + 0.55) % (math.pi * 2)
@@ -2731,7 +2783,6 @@ task.spawn(function()
                         myRoot.CFrame = CFrame.new(tp + offset, tp)
                     end
 
-                    -- รีเฟรช Remote ถ้ายังเป็น nil
                     if not (CachedSwordSwing and CachedSwordSwing.Parent) then
                         CachedSwordSwing = GetRemoteByPath(CombatRemotes, "SwordSwing")
                     end
@@ -2745,7 +2796,6 @@ task.spawn(function()
                         CachedAkomSkillHit = GetRemoteByPath(SkillsFolder, "AkomSkillHit")
                     end
 
-                    -- ส่งสัญญาณเปิดรอบดาเมจฝั่งเซิร์ฟเวอร์โดยตัวละครไม่ขยับตี
                     if CachedSwordSwing then
                         pcall(function() CachedSwordSwing:FireServer() end)
                     end
@@ -2753,7 +2803,7 @@ task.spawn(function()
                         FireGameRemote(CombatRemotes, "SwordBlock", true)
                     end
 
-                    -- ยิงดาเมจเข้ารัวๆ ใส่เป้าหมายใกล้สุดสูงสุด 8 ตัวพร้อมกัน
+                    -- ยิงดาเมจและสัมผัส Hitbox ใส่สัตว์/ศัตรูในระยะสูงสุด 8 ตัวพร้อมกัน
                     local hitLimit = math.min(#targets, 8)
                     for i = 1, hitLimit do
                         local t = targets[i]
@@ -2785,13 +2835,20 @@ task.spawn(function()
                             FireGameRemote(CombatRemotes, "DuoV", hitPos)
                         end
 
-                        -- สัมผัส Hitbox อาวุธและตัวละครโดยตรง
                         if type(firetouchinterest) == "function" and t.Root then
                             if handle then
                                 pcall(function()
                                     firetouchinterest(handle, t.Root, 0)
                                     firetouchinterest(handle, t.Root, 1)
                                 end)
+                                for _, bp in ipairs(t.Model:GetChildren()) do
+                                    if bp:IsA("BasePart") and bp ~= t.Root then
+                                        pcall(function()
+                                            firetouchinterest(handle, bp, 0)
+                                            firetouchinterest(handle, bp, 1)
+                                        end)
+                                    end
+                                end
                             end
                             pcall(function()
                                 firetouchinterest(myRoot, t.Root, 0)
@@ -2802,7 +2859,7 @@ task.spawn(function()
                 end
             end)
         end
-        task.wait(0.06)
+        task.wait(0.08)
     end
 end)
 

@@ -1,5 +1,5 @@
 -- =====================================================================
--- เรื่องโปร Hub | ProScript v10 · PlaceId 88776416366388 (Full-Speed Walk-Near Kill Aura + Trunk Auto Chop)
+-- เรื่องโปร Hub | ProScript v14 · PlaceId 88776416366388 (PC & Mobile 100% · Hold-Knife Kill Aura + Continuous Chop)
 -- ช่องนี้เรื่องโปร | ดิสคอร์ด: https://discord.gg/vUx3GPDEQ6
 -- ฟีเจอร์ครบ: ESP (ผู้เล่น/ผี/สัตว์ร้าย/โจร/ของตก) + Kill Aura เดินมีดาเมจ + วิ่งไว + บิน + ฟาร์ม
 -- ไวยากรณ์ Lua 5.1 บริสุทธิ์ 100% พร้อมแปลงโค้ด (Obfuscator Safe)
@@ -102,12 +102,11 @@ end
 
 -- Runtime Configuration State
 local Config = {
-    -- Kill Aura & Combat (Walk-Near Instant Damage — Full Run Speed)
+    -- Kill Aura & Combat (PC & Mobile 100% — Hold Knife & Walk Near for Instant Damage)
     KillAura = false,
-    KillAuraRange = 32,
+    KillAuraRange = 42,
     ShowAuraRing = true,
     KillAuraNoSlow = true,
-    KillAuraForceSwing = true,
     KillAuraGhosts = true,
     KillAuraBeasts = true,
     KillAuraBandits = true,
@@ -148,10 +147,10 @@ local Config = {
     ESPTreesStones = false,
     ESPMaxDist = 1500,
 
-    -- Farm & Survival
+    -- Farm & Survival (Continuous Auto Chop & Mine)
     AutoChopWood = false,
     AutoMineStone = false,
-    FarmRange = 18,
+    FarmRange = 28,
     AutoCollect = false,
     AutoDig = false,
     AutoRoast = false,
@@ -252,7 +251,7 @@ BlurEffect.Parent = Lighting
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "ProScriptHub"
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ScreenGui.DisplayOrder = 999999999
+ScreenGui.DisplayOrder = 999999
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 
@@ -268,17 +267,19 @@ ScreenGui.Parent = TargetGuiParent
 local DefaultLogo = "rbxassetid://10723414902"
 local LogoUrl = "https://i.postimg.cc/BQHJQMyH/loko-kemm-ng-P-re-xng-por-Hub-(1).png"
 
--- Universal Smooth Dragging Utility for PC and Mobile
+-- Universal Smooth Dragging Utility for PC and Mobile (Single-fire debounce prevents mobile double-toggle)
 local function MakeDraggable(handle, targetFrame, onTapCallback)
     local dragging = false
     local dragInput = nil
     local dragStart = nil
     local startPos = nil
     local movedDistance = 0
+    local lastTapTime = 0
 
     TrackConn(handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
+            dragInput = input
             dragStart = input.Position
             startPos = targetFrame.Position
             movedDistance = 0
@@ -287,8 +288,13 @@ local function MakeDraggable(handle, targetFrame, onTapCallback)
                 if input.UserInputState == Enum.UserInputState.End then
                     if dragging then
                         dragging = false
-                        if onTapCallback and movedDistance < 10 then
-                            onTapCallback()
+                        dragInput = nil
+                        if onTapCallback and movedDistance < 22 then
+                            local now = os.clock()
+                            if now - lastTapTime >= 0.22 then
+                                lastTapTime = now
+                                onTapCallback()
+                            end
                         end
                     end
                 end
@@ -298,7 +304,9 @@ local function MakeDraggable(handle, targetFrame, onTapCallback)
 
     TrackConn(handle.InputChanged:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-            dragInput = input
+            if not dragging then
+                dragInput = input
+            end
         end
     end))
 
@@ -306,16 +314,41 @@ local function MakeDraggable(handle, targetFrame, onTapCallback)
         if input == dragInput and dragging then
             local delta = input.Position - dragStart
             movedDistance = delta.Magnitude
-            Tween(targetFrame, TweenInfo.new(0.06, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
-                Position = UDim2.new(
+            if movedDistance >= 6 then
+                targetFrame.Position = UDim2.new(
                     startPos.X.Scale,
                     startPos.X.Offset + delta.X,
                     startPos.Y.Scale,
                     startPos.Y.Offset + delta.Y
                 )
-            })
+            end
         end
     end))
+end
+
+-- Cross-Platform PC Click + Mobile Touch Tap (Uses GuiButton.Activated + 0.2s debounce so mobile never double-taps!)
+local function BindTap(btn, callback)
+    if not (btn and callback) then return end
+    local lastFire = 0
+    TrackConn(btn.Activated:Connect(function()
+        local now = os.clock()
+        if now - lastFire < 0.20 then return end
+        lastFire = now
+        callback()
+    end))
+end
+
+-- PC & Mobile Safe ProximityPrompt Trigger
+local function TriggerPromptSafe(prompt)
+    if not (prompt and prompt:IsA("ProximityPrompt") and prompt.Enabled) then return end
+    pcall(function()
+        prompt.HoldDuration = 0
+        if type(fireproximityprompt) == "function" then
+            fireproximityprompt(prompt)
+        else
+            prompt:InputHoldBegin()
+        end
+    end)
 end
 
 -- Dynamic Transparency & Font Scaling Registries
@@ -627,7 +660,7 @@ do
     CreditButton.TextXAlignment = Enum.TextXAlignment.Left
     RegisterText(CreditButton, Typography.SubTitleSize)
 
-    CreditButton.MouseButton1Click:Connect(function()
+    BindTap(CreditButton, function()
         pcall(function()
             local clip = (type(setclipboard) == "function" and setclipboard) or (type(toclipboard) == "function" and toclipboard)
             if clip then
@@ -756,7 +789,7 @@ do
     ResizeGrip2.Rotation = -45
     ResizeGrip2.Size = UDim2.new(0, 6, 0, 2)
 
-    MinimizeButton.MouseButton1Click:Connect(function()
+    BindTap(MinimizeButton, function()
         isMinimized = not isMinimized
         if isMinimized then
             savedSize = MainFrame.Size
@@ -791,7 +824,7 @@ do
         end
     end)
 
-    CloseButton.MouseButton1Click:Connect(function()
+    BindTap(CloseButton, function()
         Tween(CloseButton, FastInfo, {BackgroundColor3 = Theme.DangerHover})
         task.delay(0.15, function()
             Tween(CloseButton, FastInfo, {BackgroundColor3 = Theme.DangerBg})
@@ -1024,7 +1057,7 @@ local function CreateCategoryTab(tabName, orderIndex, leftHeaderTitle, rightHead
     }
     table.insert(AllTabs, tabEntry)
 
-    TabButton.MouseButton1Click:Connect(function()
+    BindTap(TabButton, function()
         for _, item in ipairs(AllTabs) do
             item.Page.Visible = false
             Tween(item.Button, FastInfo, {BackgroundColor3 = Theme.CardBg})
@@ -1120,7 +1153,7 @@ local function CreateToggle(parentScroll, titleText, descText, defaultState, cal
     CircleCorner.Parent = Circle
 
     local toggled = defaultState or false
-    SwitchBtn.MouseButton1Click:Connect(function()
+    BindTap(SwitchBtn, function()
         toggled = not toggled
         local targetPos = toggled and UDim2.new(1, -20, 0.5, -9) or UDim2.new(0, 2, 0.5, -9)
         local targetBg = toggled and Theme.AccentDark or Theme.Sidebar
@@ -1319,13 +1352,13 @@ local function CreateSelector(parentScroll, titleText, optionA, optionB, callbac
     CornerB.CornerRadius = UDim.new(0, 6)
     CornerB.Parent = BtnB
 
-    BtnA.MouseButton1Click:Connect(function()
+    BindTap(BtnA, function()
         Tween(BtnA, FastInfo, {BackgroundColor3 = Theme.AccentDark, TextColor3 = Theme.Background})
         Tween(BtnB, FastInfo, {BackgroundColor3 = Theme.Sidebar, TextColor3 = Theme.TextSecondary})
         if callback then callback(optionA) end
     end)
 
-    BtnB.MouseButton1Click:Connect(function()
+    BindTap(BtnB, function()
         Tween(BtnB, FastInfo, {BackgroundColor3 = Theme.AccentDark, TextColor3 = Theme.Background})
         Tween(BtnA, FastInfo, {BackgroundColor3 = Theme.Sidebar, TextColor3 = Theme.TextSecondary})
         if callback then callback(optionB) end
@@ -1406,7 +1439,7 @@ local function CreateColorPalette(parentScroll, titleText, presets, callback)
         SwatchStroke.Parent = SwatchBtn
         table.insert(SwatchStrokes, SwatchStroke)
 
-        SwatchBtn.MouseButton1Click:Connect(function()
+        BindTap(SwatchBtn, function()
             for _, st in ipairs(SwatchStrokes) do
                 st.Thickness = 0
             end
@@ -1465,7 +1498,7 @@ local function CreateButton(parentScroll, titleText, btnLabel, callback)
     BtnCorner.CornerRadius = UDim.new(0, 6)
     BtnCorner.Parent = ActBtn
 
-    ActBtn.MouseButton1Click:Connect(function()
+    BindTap(ActBtn, function()
         Tween(ActBtn, FastInfo, {BackgroundColor3 = Theme.AccentLight})
         task.delay(0.14, function()
             if ActBtn.Parent then
@@ -1559,6 +1592,14 @@ local function GetTargetPart(character, optionText)
     end
 end
 
+local function IsNonWeaponTool(nameLower)
+    return string.find(nameLower, "bandage", 1, true)
+        or string.find(nameLower, "lantern", 1, true)
+        or string.find(nameLower, "meat", 1, true)
+        or string.find(nameLower, "food", 1, true)
+        or string.find(nameLower, "compass", 1, true)
+end
+
 local function EquipToolByKeywords(keywords)
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -1584,6 +1625,15 @@ local function EquipToolByKeywords(keywords)
                 end
             end
         end
+        if held and not IsNonWeaponTool(string.lower(held.Name)) then
+            return held
+        end
+        for _, t in ipairs(bp:GetChildren()) do
+            if t:IsA("Tool") and not IsNonWeaponTool(string.lower(t.Name)) then
+                pcall(function() hum:EquipTool(t) end)
+                return t
+            end
+        end
     end
     return held
 end
@@ -1592,19 +1642,45 @@ local function EquipMeleeWeapon()
     return EquipToolByKeywords({ "machete", "sword", "axe", "knife", "spear", "duo" })
 end
 
--- Gather all hostile / farmable targets based on Config toggles
+local function FindWeaponToolAndHandle(myChar)
+    if myChar then
+        local held = myChar:FindFirstChildOfClass("Tool")
+        if held and not IsNonWeaponTool(string.lower(held.Name)) then
+            local h = held:FindFirstChild("Handle") or held:FindFirstChildWhichIsA("BasePart")
+            return held, h
+        end
+    end
+    local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+    if bp then
+        local machete = bp:FindFirstChild("Machete")
+        if machete and machete:IsA("Tool") then
+            local h = machete:FindFirstChild("Handle") or machete:FindFirstChildWhichIsA("BasePart")
+            return machete, h
+        end
+        for _, t in ipairs(bp:GetChildren()) do
+            if t:IsA("Tool") and not IsNonWeaponTool(string.lower(t.Name)) then
+                local h = t:FindFirstChild("Handle") or t:FindFirstChildWhichIsA("BasePart")
+                return t, h
+            end
+        end
+    end
+    return nil, nil
+end
+
 local function GatherKillAuraTargets(maxRange)
     local myChar = LocalPlayer.Character
     local myRoot = GetCharacterRoot(myChar)
     if not myRoot then return {} end
 
     local targets = {}
+    local seen = {}
+
     local function ScanFolder(folderName, enabledFlag, category)
         if not enabledFlag then return end
         local folder = Workspace:FindFirstChild(folderName)
         if not folder then return end
         for _, mob in ipairs(folder:GetChildren()) do
-            if mob:IsA("Model") and mob ~= myChar then
+            if mob:IsA("Model") and mob ~= myChar and not seen[mob] then
                 local hum = mob:FindFirstChildOfClass("Humanoid")
                 local root = GetCharacterRoot(mob)
                 local hp = mob:GetAttribute("Health")
@@ -1612,6 +1688,7 @@ local function GatherKillAuraTargets(maxRange)
                 if root and isAlive then
                     local d = (root.Position - myRoot.Position).Magnitude
                     if d <= maxRange then
+                        seen[mob] = true
                         targets[#targets + 1] = {
                             Model = mob,
                             Root = root,
@@ -1630,14 +1707,40 @@ local function GatherKillAuraTargets(maxRange)
     ScanFolder("Bandits", Config.KillAuraBandits, "Bandit")
     ScanFolder("Animals", Config.KillAuraAnimals, "Animal")
 
+    if Config.KillAuraAnimals or Config.KillAuraBeasts then
+        for _, obj in ipairs(Workspace:GetChildren()) do
+            if obj:IsA("Model") and obj ~= myChar and not seen[obj] and not Players:GetPlayerFromCharacter(obj) then
+                local nl = string.lower(obj.Name)
+                if not string.find(nl, "merchant", 1, true) and not string.find(nl, "monkoutfit", 1, true) then
+                    local hum = obj:FindFirstChildOfClass("Humanoid")
+                    local root = GetCharacterRoot(obj)
+                    if hum and hum.Health > 0 and root then
+                        local d = (root.Position - myRoot.Position).Magnitude
+                        if d <= maxRange then
+                            seen[obj] = true
+                            targets[#targets + 1] = {
+                                Model = obj,
+                                Root = root,
+                                Humanoid = hum,
+                                Dist = d,
+                                Category = "Mob"
+                            }
+                        end
+                    end
+                end
+            end
+        end
+    end
+
     if Config.KillAuraPlayers then
         for _, plr in ipairs(Players:GetPlayers()) do
-            if plr ~= LocalPlayer and plr.Character then
+            if plr ~= LocalPlayer and plr.Character and not seen[plr.Character] then
                 local hum = plr.Character:FindFirstChildOfClass("Humanoid")
                 local root = GetCharacterRoot(plr.Character)
                 if root and hum and hum.Health > 0 then
                     local d = (root.Position - myRoot.Position).Magnitude
                     if d <= maxRange then
+                        seen[plr.Character] = true
                         targets[#targets + 1] = {
                             Model = plr.Character,
                             Root = root,
@@ -1667,17 +1770,14 @@ local TabSetting= CreateCategoryTab("ตั้งค่าเมนู", 5, "ป
 -- ==========================================
 -- TAB 1: ต่อสู้ (KILL AURA & COMBAT)
 -- ==========================================
-CreateToggle(TabCombat.Left, "เปิด Kill Aura (ถือมีดเดินใกล้โดนดาเมจเลย)", "เดินเข้าใกล้สัตว์หรือศัตรูในวง ถือมีดและทำดาเมจทันทีโดยไม่หน่วงการวิ่ง", Config.KillAura, function(state)
+CreateToggle(TabCombat.Left, "เปิด Kill Aura (PC & มือถือ · ถือเฉยๆ ก็มีดาเมจ)", "เดินเข้าใกล้สัตว์หรือศัตรูในวง ดาเมจเข้าทันทีโดยไม่ต้องกดตีเอง", Config.KillAura, function(state)
     Config.KillAura = state
 end)
-CreateSlider(TabCombat.Left, "ระยะวง Kill Aura (หน่วย)", 10, 100, Config.KillAuraRange, function(val)
+CreateSlider(TabCombat.Left, "ระยะวง Kill Aura (หน่วย)", 10, 120, Config.KillAuraRange, function(val)
     Config.KillAuraRange = val
 end)
-CreateToggle(TabCombat.Left, "วิ่งไล่สัตว์ได้เต็มสปีด (ไม่หน่วงตอนตี)", "ล็อกความเร็ววิ่งและตัดแอนิเมชันหน่วงออก ทำให้วิ่งตามสัตว์ได้ตลอด", Config.KillAuraNoSlow, function(state)
+CreateToggle(TabCombat.Left, "วิ่งไล่สัตว์ได้เต็มสปีด (ไม่ชะงักตอนตี)", "ล็อกความเร็ววิ่งและตัดแอนิเมชันหน่วงออก ทำให้วิ่งตามสัตว์ทัน 100%", Config.KillAuraNoSlow, function(state)
     Config.KillAuraNoSlow = state
-end)
-CreateToggle(TabCombat.Left, "ส่งคำสั่งฟันอาวุธ (เปิดไว้ให้ดาเมจเข้าชัวร์)", "ส่งสัญญาณฟันให้เซิร์ฟเวอร์คิดดาเมจ 100% โดยไม่ทำให้ตัวละครเดินช้า", Config.KillAuraForceSwing, function(state)
-    Config.KillAuraForceSwing = state
 end)
 CreateToggle(TabCombat.Left, "แสดงวงกลมระยะ Kill Aura บนพื้น", "แสดงขอบเขตวงกลมรอบตัวบนพื้นเพื่อให้เห็นระยะโจมตีชัดเจน", Config.ShowAuraRing, function(state)
     Config.ShowAuraRing = state
@@ -1800,16 +1900,16 @@ end)
 -- ==========================================
 -- TAB 3: ฟาร์ม & เอาตัวรอด (FARM & SURVIVAL)
 -- ==========================================
-CreateToggle(TabFarm.Left, "ออโต้ตัดไม้ (เดินไปตรงต้นไม้แล้วตีเลย)", "เดินเข้าใกล้โคนต้นไม้แล้วถือมีด/ขวานฟันตัดให้อัตโนมัติทันที", Config.AutoChopWood, function(state)
+CreateToggle(TabFarm.Left, "ออโต้ตัดไม้ต่อเนื่อง (Auto Chop Wood)", "เดินไปตรงจุดไม้แล้วฟันออโต้เรื่อยๆ จนกว่าไม้จะล้ม", Config.AutoChopWood, function(state)
     Config.AutoChopWood = state
 end)
-CreateToggle(TabFarm.Left, "ออโต้ขุดหิน & แร่ (เดินไปตรงหินแล้วขุดเลย)", "เดินเข้าใกล้ก้อนหินหรือแร่แล้วขุดให้อัตโนมัติทันที", Config.AutoMineStone, function(state)
+CreateToggle(TabFarm.Left, "ออโต้ขุดหิน & แร่ต่อเนื่อง (Auto Mine)", "เดินไปตรงก้อนหินแล้วขุดออโต้เรื่อยๆ จนกว่าหินจะแตก", Config.AutoMineStone, function(state)
     Config.AutoMineStone = state
 end)
 CreateToggle(TabFarm.Left, "ออโต้ขุดจุดสมบัติ (Auto Dig Sites)", "เดินเข้าใกล้จุดขุดสมบัติใน DigSites แล้วขุดให้อัตโนมัติ", Config.AutoDig, function(state)
     Config.AutoDig = state
 end)
-CreateSlider(TabFarm.Left, "ระยะเข้าใกล้ต้นไม้ / หิน (หน่วย)", 10, 60, Config.FarmRange, function(val)
+CreateSlider(TabFarm.Left, "ระยะเข้าใกล้ต้นไม้ / หิน (หน่วย)", 10, 80, Config.FarmRange, function(val)
     Config.FarmRange = val
 end)
 CreateToggle(TabFarm.Left, "ออโต้เก็บไม้ / หิน / เนื้อ / ของดรอป", "เก็บไม้ หิน เนื้อ และของดรอปรอบตัวอัตโนมัติ", Config.AutoCollect, function(state)
@@ -2741,6 +2841,9 @@ local function HorizontalDist(a, b)
     return math.sqrt(dx * dx + dz * dz)
 end
 
+local IsActivelyHarvesting = false
+local chopSwingIdx = 0
+
 local function ChopOrMineTarget(node, tool, myRoot)
     local inst = node.Inst
     local part = node.Part
@@ -2750,34 +2853,35 @@ local function ChopOrMineTarget(node, tool, myRoot)
     -- 1) กด ProximityPrompt & ClickDetector ทั้งหมดในต้นไม้/ก้อนหิน
     for _, d in ipairs(inst:GetDescendants()) do
         if d:IsA("ProximityPrompt") and d.Enabled then
-            pcall(function()
-                d.HoldDuration = 0
-                if type(fireproximityprompt) == "function" then
-                    fireproximityprompt(d)
-                else
-                    d:InputHoldBegin()
-                    task.wait(0.05)
-                    d:InputHoldEnd()
-                end
-            end)
+            TriggerPromptSafe(d)
         elseif d:IsA("ClickDetector") and type(fireclickdetector) == "function" then
             pcall(fireclickdetector, d)
         end
     end
     if inst:IsA("BasePart") then
         local pp = inst:FindFirstChildOfClass("ProximityPrompt")
-        if pp and pp.Enabled and type(fireproximityprompt) == "function" then
-            pcall(function() pp.HoldDuration = 0; fireproximityprompt(pp) end)
-        end
+        if pp then TriggerPromptSafe(pp) end
     end
 
-    -- 2) ฟันด้วยอาวุธ + ยิง Remote ตัดไม้/ขุดหินครบทุกรูปแบบ
+    -- 2) สั่งฟันต่อเนื่องทุกรอบ (Deactivate -> Activate + VirtualUser Click + SwordSwing 1..4 + SwordHit)
+    chopSwingIdx = (chopSwingIdx % 4) + 1
     if tool then
-        pcall(function() tool:Activate() end)
+        pcall(function()
+            tool:Deactivate()
+            tool:Activate()
+        end)
     end
+    pcall(function()
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton1(Vector2.new(0, 0))
+    end)
+
     FireGameRemote(CombatRemotes, "SwordSwing")
+    FireGameRemote(CombatRemotes, "SwordSwing", chopSwingIdx)
+    FireGameRemote(CombatRemotes, "SwordHit", inst, part, hitPos)
     FireGameRemote(CombatRemotes, "SwordHit", inst, hitPos)
     FireGameRemote(CombatRemotes, "SwordHit", part, hitPos)
+    FireGameRemote(CombatRemotes, "SwordHit", inst)
 
     -- 3) สัมผัส Hitbox ของมีด/ขวานกับทุกชิ้นส่วนของต้นไม้/ก้อนหิน
     if type(firetouchinterest) == "function" then
@@ -2789,7 +2893,7 @@ local function ChopOrMineTarget(node, tool, myRoot)
             end)
             if inst:IsA("Model") then
                 for _, sub in ipairs(inst:GetDescendants()) do
-                    if sub:IsA("BasePart") and sub ~= part then
+                    if sub:IsA("BasePart") and sub ~= part and sub.Transparency < 0.9 then
                         pcall(function()
                             firetouchinterest(handle, sub, 0)
                             firetouchinterest(handle, sub, 1)
@@ -2807,9 +2911,10 @@ local function ChopOrMineTarget(node, tool, myRoot)
     end
 end
 
--- Auto Chop Wood & Auto Mine Stone Loop (เดินไปตรงต้นไม้/ก้อนหินแล้วฟันทันที)
+-- Continuous Auto Chop Wood & Auto Mine Stone Loop (เดินไปจุดไม้แล้วตีออโต้เรื่อยๆ ทุก 0.38 วินาทีจนไม้ล้ม)
 task.spawn(function()
     while ScreenGui.Parent do
+        local didWork = false
         if Config.AutoChopWood or Config.AutoMineStone then
             pcall(function()
                 local myRoot = GetCharacterRoot(LocalPlayer.Character)
@@ -2819,11 +2924,11 @@ task.spawn(function()
                 if Config.AutoChopWood then
                     local bestTree, bestDist = nil, Config.FarmRange
                     for _, node in ipairs(CachedResourceNodes.trees) do
-                        if node.Inst and node.Inst.Parent and node.Part and node.Part.Parent then
+                        if node.Inst and node.Inst.Parent and node.Part and node.Part.Parent and node.Part.Transparency < 0.9 then
                             local hp = node.Inst:GetAttribute("Health") or node.Inst:GetAttribute("HP")
                             if hp == nil or (type(hp) == "number" and hp > 0) then
                                 local d = HorizontalDist(node.Part.Position, myRoot.Position)
-                                if d <= bestDist and math.abs(node.Part.Position.Y - myRoot.Position.Y) <= 25 then
+                                if d <= bestDist and math.abs(node.Part.Position.Y - myRoot.Position.Y) <= 30 then
                                     bestDist = d
                                     bestTree = node
                                 end
@@ -2831,6 +2936,8 @@ task.spawn(function()
                         end
                     end
                     if bestTree then
+                        didWork = true
+                        IsActivelyHarvesting = true
                         local axe = EquipToolByKeywords({ "axe", "machete", "saw", "sword", "knife" })
                         ChopOrMineTarget(bestTree, axe, myRoot)
                     end
@@ -2839,11 +2946,11 @@ task.spawn(function()
                 if Config.AutoMineStone then
                     local bestStone, bestDist = nil, Config.FarmRange
                     for _, node in ipairs(CachedResourceNodes.stones) do
-                        if node.Inst and node.Inst.Parent and node.Part and node.Part.Parent then
+                        if node.Inst and node.Inst.Parent and node.Part and node.Part.Parent and node.Part.Transparency < 0.9 then
                             local hp = node.Inst:GetAttribute("Health") or node.Inst:GetAttribute("HP")
                             if hp == nil or (type(hp) == "number" and hp > 0) then
                                 local d = HorizontalDist(node.Part.Position, myRoot.Position)
-                                if d <= bestDist and math.abs(node.Part.Position.Y - myRoot.Position.Y) <= 25 then
+                                if d <= bestDist and math.abs(node.Part.Position.Y - myRoot.Position.Y) <= 30 then
                                     bestDist = d
                                     bestStone = node
                                 end
@@ -2851,20 +2958,26 @@ task.spawn(function()
                         end
                     end
                     if bestStone then
+                        didWork = true
+                        IsActivelyHarvesting = true
                         local pick = EquipToolByKeywords({ "pick", "hammer", "machete", "axe", "shovel" })
                         ChopOrMineTarget(bestStone, pick, myRoot)
                     end
                 end
             end)
         end
-        task.wait(0.15)
+        if not didWork then
+            IsActivelyHarvesting = false
+        end
+        task.wait(0.38)
     end
 end)
 
 -- ==========================================
--- KILL AURA LOOP (ถือมีดเดินใกล้โดนดาเมจทันที + วิ่งไล่ได้เต็มสปีดไม่สะดุด)
+-- KILL AURA LOOP (PC & มือถือ · ถือมีดเฉยๆ เดินใกล้คือโดนดาเมจทันที 100%)
 -- ==========================================
 local orbitAngle = 0
+local auraSwingIdx = 0
 task.spawn(function()
     while ScreenGui.Parent do
         if Config.KillAura then
@@ -2876,30 +2989,33 @@ task.spawn(function()
 
                 local targets = GatherKillAuraTargets(Config.KillAuraRange)
                 if #targets > 0 then
-                    -- 1) ถือมีด/อาวุธไว้ในมือ (ถ้าถืออยู่แล้วจะไม่เรียก Equip ซ้ำให้กระตุก)
-                    local tool = EquipMeleeWeapon()
-                    local handle = tool and (tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart"))
-
-                    -- 2) ส่งคำสั่งฟันให้เซิร์ฟเวอร์คิดดาเมจ 100% แต่หยุดแอนิเมชันหน่วงการเดินออก
-                    if Config.KillAuraForceSwing then
-                        if tool then
-                            pcall(function() tool:Activate() end)
+                    -- 1) ถือมีดไว้ในมือเฉยๆ (ไม่เรียก tool:Activate() เพื่อไม่ให้ตัวละครเล่นท่าฟันจนวิ่งตามสัตว์ไม่ทัน)
+                    local tool, handle = FindWeaponToolAndHandle(myChar)
+                    if not (myChar and myChar:FindFirstChildOfClass("Tool")) then
+                        local eq = EquipMeleeWeapon()
+                        if eq then
+                            tool = eq
+                            handle = eq:FindFirstChild("Handle") or eq:FindFirstChildWhichIsA("BasePart") or handle
                         end
-                        FireGameRemote(CombatRemotes, "SwordSwing")
-                        if Config.KillAuraNoSlow and myHum then
-                            local animator = myHum:FindFirstChildOfClass("Animator")
-                            if animator then
-                                for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
-                                    local an = string.lower(tr.Name)
-                                    if string.find(an, "swing", 1, true) or string.find(an, "slash", 1, true) or string.find(an, "attack", 1, true) or string.find(an, "hit", 1, true) then
-                                        pcall(function() tr:Stop(0) end)
-                                    end
+                    end
+
+                    -- 2) ส่งสัญญาณเปิดรอบดาเมจฝั่งเซิร์ฟเวอร์ (สูตรเดียวกับ v3 ที่เดินใกล้แล้วโดนดาเมจจริง)
+                    auraSwingIdx = (auraSwingIdx % 4) + 1
+                    FireGameRemote(CombatRemotes, "SwordSwing")
+                    FireGameRemote(CombatRemotes, "SwordSwing", auraSwingIdx)
+
+                    if Config.KillAuraNoSlow and not IsActivelyHarvesting and myHum then
+                        local animator = myHum:FindFirstChildOfClass("Animator")
+                        if animator then
+                            for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
+                                local an = string.lower(tr.Name)
+                                if string.find(an, "swing", 1, true) or string.find(an, "slash", 1, true) or string.find(an, "attack", 1, true) or string.find(an, "hit", 1, true) then
+                                    pcall(function() tr:Stop(0) end)
                                 end
                             end
                         end
                     end
 
-                    -- Optional Orbit / Backstab Positioning
                     if Config.KillAuraOrbit and targets[1] then
                         orbitAngle = (orbitAngle + 0.55) % (math.pi * 2)
                         local tp = targets[1].Root.Position
@@ -2912,26 +3028,29 @@ task.spawn(function()
                         FireGameRemote(CombatRemotes, "SwordBlock", true)
                     end
 
-                    -- 3) ส่งดาเมจเข้าเป้าหมายในวงสูงสุด 6 ตัวพร้อมกันทันที (สูตรเดียวกับ v1 ที่ตีติด 100%)
-                    local hitLimit = math.min(#targets, 6)
+                    -- 3) ส่งดาเมจเข้าเป้าหมายในระยะสูงสุด 8 ตัวพร้อมกันทันที
+                    local hitLimit = math.min(#targets, 8)
                     for i = 1, hitLimit do
                         local t = targets[i]
                         local hitPos = t.Root.Position
+                        local hitPart = t.Model:FindFirstChild("Head") or t.Root
 
+                        FireGameRemote(CombatRemotes, "SwordHit", t.Model, hitPart, hitPos)
                         FireGameRemote(CombatRemotes, "SwordHit", t.Model, hitPos)
                         FireGameRemote(CombatRemotes, "SwordHit", t.Humanoid or t.Model, hitPos)
+                        FireGameRemote(CombatRemotes, "SwordHit", hitPart, hitPos)
+                        FireGameRemote(CombatRemotes, "SwordHit", t.Model)
                         FireGameRemote(CombatRemotes, "SwordHitEffect", hitPos)
+                        FireGameRemote(SkillsFolder, "AkomSkillHit", t.Model, hitPos)
 
                         if Config.AutoAkomSkill then
                             FireGameRemote(SkillsFolder, "AkomSkillRequest", hitPos, t.Model)
-                            FireGameRemote(SkillsFolder, "AkomSkillHit", t.Model, hitPos)
                             FireGameRemote(SkillsFolder, "AkomSkill2Request", hitPos, t.Model)
                             FireGameRemote(CombatRemotes, "SwordSkill", hitPos, t.Model)
                             FireGameRemote(CombatRemotes, "DuoSpin", hitPos)
                             FireGameRemote(CombatRemotes, "DuoV", hitPos)
                         end
 
-                        -- สัมผัส Hitbox ของมีดที่ถืออยู่กับเป้าหมายโดยตรง
                         if type(firetouchinterest) == "function" and t.Root then
                             if handle then
                                 pcall(function()
@@ -3118,8 +3237,8 @@ task.spawn(function()
                             local pos = GetModelPosition(item)
                             if pos and (pos - myRoot.Position).Magnitude <= Config.FarmRange then
                                 for _, d in ipairs(item:GetDescendants()) do
-                                    if d:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
-                                        pcall(fireproximityprompt, d)
+                                    if d:IsA("ProximityPrompt") then
+                                        TriggerPromptSafe(d)
                                     elseif d:IsA("ClickDetector") and type(fireclickdetector) == "function" then
                                         pcall(fireclickdetector, d)
                                     end
@@ -3135,8 +3254,8 @@ task.spawn(function()
                             local pos = GetModelPosition(obj)
                             if pos and (pos - myRoot.Position).Magnitude <= Config.FarmRange then
                                 for _, d in ipairs(obj:GetDescendants()) do
-                                    if d:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
-                                        pcall(fireproximityprompt, d)
+                                    if d:IsA("ProximityPrompt") then
+                                        TriggerPromptSafe(d)
                                     elseif d:IsA("ClickDetector") and type(fireclickdetector) == "function" then
                                         pcall(fireclickdetector, d)
                                     end
